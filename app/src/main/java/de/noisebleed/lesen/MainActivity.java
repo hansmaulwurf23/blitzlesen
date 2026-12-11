@@ -2,7 +2,9 @@ package de.noisebleed.lesen;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -26,6 +28,7 @@ import com.google.android.material.snackbar.Snackbar;
 
 import org.json.JSONException;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,6 +42,7 @@ import de.noisebleed.lesen.stats.History;
 import de.noisebleed.lesen.stats.HistoryStore;
 import de.noisebleed.lesen.stats.RoundRecord;
 import de.noisebleed.lesen.update.AppUpdater;
+import de.noisebleed.lesen.words.OwnLists;
 import de.noisebleed.lesen.words.Pile;
 import de.noisebleed.lesen.words.WordList;
 import de.noisebleed.lesen.words.WordLists;
@@ -61,6 +65,10 @@ public class MainActivity extends AppCompatActivity {
             new ActivityResultContracts.CreateDocument("application/json"), this::exportTo);
     private final ActivityResultLauncher<String[]> importLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(), this::importFrom);
+    private final ActivityResultLauncher<String[]> ownListLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), this::loadOwnListFrom);
+    /** Größer ist keine Wortliste; schützt vor versehentlich gewählten Fotos o. Ä. */
+    private static final int OWN_MAX_BYTES = 256 * 1024;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -159,6 +167,7 @@ public class MainActivity extends AppCompatActivity {
         getMenuInflater().inflate(R.menu.menu_main, menu);
         menu.findItem(R.id.dark_theme).setChecked(Settings.isDark(this));
         menu.findItem(R.id.word_list).setVisible(WordLists.hasChoice(this));
+        menu.findItem(R.id.own_list_remove).setVisible(WordLists.hasOwn(this));
         return true;
     }
 
@@ -196,6 +205,7 @@ public class MainActivity extends AppCompatActivity {
                     d.dismiss();
                     refresh();
                 })
+                .setNeutralButton(R.string.own_list_load_short, (d, w) -> askForOwnList())
                 .setNegativeButton(R.string.close, null)
                 .show();
     }
@@ -213,6 +223,14 @@ public class MainActivity extends AppCompatActivity {
         }
         if (id == R.id.word_list) {
             chooseList();
+            return true;
+        }
+        if (id == R.id.own_list_load) {
+            askForOwnList();
+            return true;
+        }
+        if (id == R.id.own_list_remove) {
+            chooseOwnListToRemove();
             return true;
         }
         if (id == R.id.dark_theme) {
@@ -277,6 +295,110 @@ public class MainActivity extends AppCompatActivity {
             Log.e(TAG, "Import fehlgeschlagen", e);
             message(getString(R.string.import_failed, e.getMessage()));
         }
+    }
+
+    // ---------------------------------------------------------------- Eigene Wortlisten
+
+    private void askForOwnList() {
+        Dialogs.builder(this)
+                .setTitle(R.string.own_list_title)
+                .setMessage(R.string.own_list_help)
+                .setPositiveButton(R.string.own_list_pick, (d, w) -> {
+                    try {
+                        ownListLauncher.launch(new String[]{"text/*", "application/octet-stream"});
+                    } catch (ActivityNotFoundException e) {
+                        message(getString(R.string.no_file_picker));
+                    }
+                })
+                .setNegativeButton(R.string.own_list_cancel, null)
+                .show();
+    }
+
+    private void loadOwnListFrom(@Nullable Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("Datei nicht lesbar");
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                bytes.write(buffer, 0, n);
+                if (bytes.size() > OWN_MAX_BYTES) {
+                    throw new IllegalArgumentException(getString(R.string.own_list_too_big));
+                }
+            }
+            WordList list = OwnLists.parse(OwnLists.decode(bytes.toByteArray()), displayName(uri));
+            boolean replaced = WordLists.putOwn(this, list);
+            refresh();
+            String count = list.pairs.isEmpty()
+                    ? getResources().getQuantityString(R.plurals.own_list_words, list.words.size(), list.words.size())
+                    : getResources().getQuantityString(R.plurals.own_list_pairs, list.pairs.size(), list.pairs.size());
+            message(getString(replaced ? R.string.own_list_replaced : R.string.own_list_loaded, list.title, count));
+        } catch (IllegalArgumentException e) {
+            Dialogs.builder(this)
+                    .setTitle(R.string.own_list_failed_title)
+                    .setMessage(e.getMessage())
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+        } catch (IOException | JSONException | SecurityException e) {
+            Log.e(TAG, "Eigene Liste nicht geladen", e);
+            Dialogs.builder(this)
+                    .setTitle(R.string.own_list_failed_title)
+                    .setMessage(String.valueOf(e.getMessage()))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+        }
+    }
+
+    /** Dateiname laut Dateiauswahl, für den Titel; leer, wenn unbekannt. */
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
+                null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                return c.getString(0);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Dateiname unbekannt", e);
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "";
+    }
+
+    private void chooseOwnListToRemove() {
+        List<WordList> own = WordLists.own(this);
+        if (own.isEmpty()) {
+            return;
+        }
+        CharSequence[] titles = new CharSequence[own.size()];
+        for (int i = 0; i < own.size(); i++) {
+            titles[i] = own.get(i).title;
+        }
+        Dialogs.builder(this)
+                .setTitle(R.string.own_list_remove)
+                .setItems(titles, (d, which) -> confirmRemove(own.get(which)))
+                .setNegativeButton(R.string.own_list_cancel, null)
+                .show();
+    }
+
+    private void confirmRemove(WordList list) {
+        Dialogs.builder(this)
+                .setTitle(getString(R.string.own_list_remove_confirm, list.title))
+                .setMessage(R.string.own_list_remove_text)
+                .setPositiveButton(R.string.own_list_remove_button, (d, w) -> {
+                    try {
+                        WordLists.removeOwn(this, list.id);
+                        refresh();
+                        message(getString(R.string.own_list_removed, list.title));
+                    } catch (IOException | JSONException e) {
+                        message(String.valueOf(e.getMessage()));
+                    }
+                })
+                .setNegativeButton(R.string.own_list_cancel, null)
+                .show();
     }
 
     private void message(String text) {

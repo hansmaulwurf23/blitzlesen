@@ -43,6 +43,8 @@ public final class WordLists {
 
     private static final String TAG = "WordLists";
     private static final String FILE = "listen.json";
+    /** Eigene Listen (Menü → Eigene Wortliste laden), im selben Format. */
+    private static final String OWN_FILE = "eigene.json";
     private static final String PREFS = "word_lists";
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_LAST_CHECK = "last_check";
@@ -60,12 +62,59 @@ public final class WordLists {
     private WordLists() {
     }
 
-    /** Alle angebotenen Listen, mindestens die eingebaute. */
+    /** Alle angebotenen Listen, mindestens die eingebaute; die eigenen hinten. */
     public static synchronized List<WordList> all(Context context) {
         if (cached == null) {
-            cached = WordList.withBuiltIn(load(context), Words.builtIn());
+            List<WordList> official = new ArrayList<>();
+            for (WordList l : load(context, FILE)) {
+                if (!OwnLists.isOwn(l)) {
+                    official.add(l);
+                }
+            }
+            List<WordList> lists = new ArrayList<>(WordList.withBuiltIn(official, Words.builtIn()));
+            lists.addAll(own(context));
+            cached = Collections.unmodifiableList(lists);
         }
         return cached;
+    }
+
+    // ---------------------------------------------------------------- Eigene Listen
+
+    public static List<WordList> own(Context context) {
+        List<WordList> own = new ArrayList<>();
+        for (WordList l : load(context, OWN_FILE)) {
+            if (OwnLists.isOwn(l)) {
+                own.add(l);
+            }
+        }
+        return own;
+    }
+
+    public static boolean hasOwn(Context context) {
+        for (WordList l : all(context)) {
+            if (OwnLists.isOwn(l)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Speichert die Liste und wählt sie; eine mit derselben id wird ersetzt. True, wenn ersetzt. */
+    public static synchronized boolean putOwn(Context context, WordList list) throws IOException, JSONException {
+        List<WordList> own = own(context);
+        boolean replaced = own.removeIf(l -> l.id.equals(list.id));
+        own.add(list);
+        write(context, OWN_FILE, own);
+        cached = null;
+        select(context, list.id);
+        return replaced;
+    }
+
+    public static synchronized void removeOwn(Context context, String id) throws IOException, JSONException {
+        List<WordList> own = own(context);
+        own.removeIf(l -> l.id.equals(id));
+        write(context, OWN_FILE, own);
+        cached = null;
     }
 
     /** Die gewählte Liste; ist sie verschwunden, die eingebaute. */
@@ -168,8 +217,8 @@ public final class WordLists {
 
     // ---------------------------------------------------------------- Speicher
 
-    private static List<WordList> load(Context context) {
-        try (InputStream in = file(context).openRead()) {
+    private static List<WordList> load(Context context, String name) {
+        try (InputStream in = file(context, name).openRead()) {
             JSONArray array = new JSONObject(readAll(in)).getJSONArray("lists");
             List<WordList> lists = new ArrayList<>();
             for (int i = 0; i < array.length(); i++) {
@@ -187,12 +236,17 @@ public final class WordLists {
     /** Speichert, wenn sich etwas geändert hat; true dann. */
     private static synchronized boolean save(Context context, List<WordList> lists)
             throws IOException, JSONException {
+        return write(context, FILE, lists);
+    }
+
+    private static synchronized boolean write(Context context, String name, List<WordList> lists)
+            throws IOException, JSONException {
         JSONArray array = new JSONArray();
         for (WordList l : lists) {
             array.put(l.toJson());
         }
         byte[] bytes = new JSONObject().put("lists", array).toString(1).getBytes(StandardCharsets.UTF_8);
-        AtomicFile file = file(context);
+        AtomicFile file = file(context, name);
         try (InputStream in = file.openRead()) {
             if (readAll(in).equals(new String(bytes, StandardCharsets.UTF_8))) {
                 return false;
@@ -224,8 +278,8 @@ public final class WordLists {
         return out.toString(StandardCharsets.UTF_8.name());
     }
 
-    private static AtomicFile file(Context context) {
-        return new AtomicFile(new File(context.getFilesDir(), FILE));
+    private static AtomicFile file(Context context, String name) {
+        return new AtomicFile(new File(context.getFilesDir(), name));
     }
 
     private static SharedPreferences prefs(Context context) {

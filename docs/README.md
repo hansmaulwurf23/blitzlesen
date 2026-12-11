@@ -68,6 +68,9 @@ Wörter kehren regelmäßig wieder.
   Kuh – Schuh), ebenfalls von Die Lernheldin. Die beiden Wörter eines Paars kommen direkt
   nacheinander, und auf der zweiten Karte ist der Unterschied farbig hervorgehoben – so wie in ihrer
   Anleitung: ein Wort kurz zeigen, dann das passende Gegenwort lesen lassen.
+- **Eigene Wortlisten:** eine Textdatei mit einem Wort pro Zeile laden, oder mit zwei Wörtern pro
+  Zeile für eigene Paare (z. B. „Haus Maus“). Optional mit `# Titel: …` und `# Sekunden: 90` in den
+  ersten Zeilen. Die Liste bleibt auf dem Gerät.
 
 Die Grundidee aus der Anleitung der Kartei – kurz, regelmäßig und mit Erfolg üben, sichere und
 unsichere Wörter getrennt halten, Bekanntes an späteren Tagen wiederholen – bleibt dieselbe.

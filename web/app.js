@@ -3,6 +3,7 @@
 
 import {
   DEFAULT_LIST, GOOD, PRACTICE, NEW, Picker, Round, secondsOf, pairsOf,
+  isOwn, decodeText, parseOwnList,
   total, good, practice, compareRanking, ranked, bestExcept,
   wordStats, pileOf, recentAverage, piles,
   toJson, fromJson, merge, formatCountdown, formatSeconds, formatDuration, difference,
@@ -19,6 +20,9 @@ const INSTAGRAM_URL = 'https://www.instagram.com/die.lernheldin/';
 const KEY_ROUNDS = 'lesen.runden';
 const KEY_LIST = 'lesen.liste';
 const KEY_THEME = 'lesen.design';
+const KEY_OWN = 'lesen.eigene';
+/** Größer ist keine Wortliste; schützt vor versehentlich gewählten Fotos o. Ä. */
+const OWN_MAX_BYTES = 256 * 1024;
 
 const app = document.getElementById('app');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -70,6 +74,26 @@ function askPersistence() {
 function currentList() {
   const id = storageGet(KEY_LIST);
   return lists.find((l) => l.id === id) || lists.find((l) => l.id === DEFAULT_LIST) || lists[0];
+}
+
+/** Eigene Listen aus dem localStorage; unlesbare fallen still weg. */
+function loadOwnLists() {
+  try {
+    const raw = JSON.parse(storageGet(KEY_OWN) || '[]');
+    return Array.isArray(raw) ? raw.filter((l) => l && typeof l.id === 'string' && isOwn(l)
+      && Array.isArray(l.words) && l.words.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOwnLists(own) {
+  storageSet(KEY_OWN, JSON.stringify(own));
+}
+
+/** Offizielle Listen und dahinter die eigenen. */
+function withOwn(official) {
+  return [...official.filter((l) => !isOwn(l)), ...loadOwnLists()];
 }
 
 async function loadLists() {
@@ -321,7 +345,7 @@ function chooseList() {
   const d = dialog(`<h2>Wortliste</h2><ul class="lists">${lists.map((l) => `
     <li><button type="button" data-id="${esc(l.id)}" aria-pressed="${l.id === active.id}">
       <b>${esc(l.title)}</b><span>${esc(listDetail(l))}</span>
-    </button></li>`).join('')}</ul>`, [{ label: 'Schließen' }]);
+    </button></li>`).join('')}</ul>`, [{ label: 'Eigene laden', action: loadOwnList }, { label: 'Schließen' }]);
   for (const b of d.querySelectorAll('[data-id]')) {
     b.onclick = () => {
       try {
@@ -344,6 +368,73 @@ function listDetail(l) {
   ].filter(Boolean).join(' · ');
 }
 
+// ------------------------------------------------------------------ Eigene Wortlisten
+
+function loadOwnList() {
+  dialog(`<h2>Eigene Wortliste</h2>
+    <p>Eine Textdatei mit einem Wort pro Zeile. Mit zwei Wörtern pro Zeile (z. B. „Haus Maus“) wird daraus eine Liste mit Paaren wie bei den Minimalpaaren.</p>
+    <p>Optional ganz oben: <code># Titel: Meine Wörter</code> und <code># Sekunden: 90</code>. Sonst gelten der Dateiname und eine Minute. Dieselbe Liste noch einmal laden ersetzt sie.</p>
+    <p>Die Liste bleibt nur in diesem Browser.</p>`, [
+    { label: 'Abbrechen' },
+    { label: 'Datei wählen', primary: true, action: pickOwnList },
+  ]);
+}
+
+function pickOwnList() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.txt,.csv,text/plain';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > OWN_MAX_BYTES) throw new Error('Datei zu groß für eine Wortliste');
+      const list = parseOwnList(decodeText(new Uint8Array(await file.arrayBuffer())), file.name);
+      const own = loadOwnLists().filter((l) => l.id !== list.id);
+      const replaced = own.length < loadOwnLists().length;
+      own.push(list);
+      saveOwnLists(own);
+      storageSet(KEY_LIST, list.id);
+      lists = withOwn(lists);
+      replace('#/');
+      const n = list.pairs ? plural(list.pairs.length, 'Paar', 'Paare') : plural(list.words.length, 'Wort', 'Wörter');
+      toast(`„${list.title}“ ${replaced ? 'ersetzt' : 'geladen'}: ${n}`);
+    } catch (e) {
+      dialog(`<h2>Liste nicht geladen</h2><p>${esc(e.message)}</p>`, [{ label: 'OK', primary: true }]);
+    }
+  };
+  input.click();
+}
+
+function removeOwnList() {
+  const own = lists.filter(isOwn);
+  const d = dialog(`<h2>Eigene Liste entfernen</h2><p>Die Runden bleiben gespeichert. Wird die Liste später wieder geladen, sind auch Bestenliste und Stapel wieder da.</p><ul class="lists">${own.map((l) => `
+    <li><button type="button" data-id="${esc(l.id)}"><b>${esc(l.title)}</b><span>${esc(listDetail(l))}</span></button></li>`).join('')}</ul>`,
+  [{ label: 'Abbrechen' }]);
+  for (const b of d.querySelectorAll('[data-id]')) {
+    b.onclick = () => {
+      const list = own.find((l) => l.id === b.dataset.id);
+      d.close();
+      dialog(`<h2>„${esc(list.title)}“ entfernen?</h2>`, [
+        { label: 'Abbrechen' },
+        {
+          label: 'Entfernen', primary: true, action: () => {
+            try {
+              saveOwnLists(loadOwnLists().filter((l) => l.id !== list.id));
+            } catch (e) {
+              toast(`Nicht entfernt: ${e.message}`);
+              return;
+            }
+            lists = withOwn(lists);
+            route();
+            toast(`„${list.title}“ entfernt`);
+          },
+        },
+      ]);
+    };
+  }
+}
+
 // ------------------------------------------------------------------ Menü
 
 let menuEl = null;
@@ -359,6 +450,8 @@ function openMenu(anchor) {
     ['Bestenliste', () => navigate('#/bestenliste')],
     ['Wörter', () => navigate(`#/woerter/${PRACTICE}`)],
     ...(lists.length > 1 ? [['Wortliste wechseln', chooseList]] : []),
+    ['Eigene Wortliste laden', loadOwnList],
+    ...(lists.some(isOwn) ? [['Eigene Wortliste entfernen', removeOwnList]] : []),
     ['Dunkles Design', () => setDark(!isDark()), isDark()],
     null,
     ['Fortschritt exportieren', exportRounds],
@@ -903,8 +996,9 @@ function wordsView(pile) {
 
 // Ein anderer Tab hat gespeichert: neu einlesen, nur mitten in der Runde nicht.
 addEventListener('storage', (e) => {
-  if (e.key !== KEY_ROUNDS && e.key !== KEY_LIST) return;
+  if (e.key !== KEY_ROUNDS && e.key !== KEY_LIST && e.key !== KEY_OWN) return;
   rounds = loadRounds();
+  lists = withOwn(lists);
   if (!location.hash.startsWith('#/runde') && !document.querySelector('dialog')) route();
 });
 
@@ -912,7 +1006,7 @@ async function main() {
   setThemeColor();
   rounds = loadRounds();
   try {
-    lists = await loadLists();
+    lists = withOwn(await loadLists());
   } catch (e) {
     console.error(e);
   }

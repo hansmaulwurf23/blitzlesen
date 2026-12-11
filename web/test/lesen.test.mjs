@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_LIST, GOOD, PRACTICE, NEW, Picker, Round, secondsOf, pairsOf,
+  parseOwnList, decodeText, ownId, isOwn,
   ranked, bestExcept, wordStats, pileOf, recentAverage, piles,
   toJson, fromJson, merge, formatCountdown, formatSeconds, formatDuration, difference,
 } from '../lesen.js';
@@ -188,6 +189,49 @@ test('Unterschied im Gegenwort', () => {
   assert.equal(part('See', 'Fee'), 'S');
   assert.equal(part('Haus', 'Haus'), '');
   assert.deepEqual(difference('aa', 'aaa'), [2, 2]);
+});
+
+// ------------------------------------------------------------------ Eigene Listen
+// Dieselben Fälle wie OwnListsTest der Android-App.
+
+test('eigene Liste: ein Wort pro Zeile, Titel aus dem Dateinamen', () => {
+  const l = parseOwnList('\uFEFFund\r\n\r\n  oder \r\nE-Mail\r\nund\r\n# Kommentar\r\n', 'Meine_Wörter.txt');
+  assert.deepEqual(l, { id: 'eigene-meine-woerter', title: 'Meine Wörter', description: 'Eigene Liste', seconds: 60,
+    words: ['und', 'oder', 'E-Mail'] });
+  assert.ok(isOwn(l));
+  assert.deepEqual(pairsOf(l), []);
+});
+
+test('eigene Liste: zwei Wörter pro Zeile sind Paare, mit Kopfzeilen', () => {
+  const l = parseOwnList('# Titel: Tiere\n# Sekunden: 90\nHaus\u00A0Maus\nKuh, Schuh\nTanne – Kanne\nTanne\tWanne\nMaus;Haus\nRabe - Gabe\n', 'x.txt');
+  assert.equal(l.id, 'eigene-tiere');
+  assert.equal(l.title, 'Tiere');
+  assert.equal(l.seconds, 90);
+  assert.deepEqual(l.pairs, [['Haus', 'Maus'], ['Kuh', 'Schuh'], ['Tanne', 'Kanne'], ['Tanne', 'Wanne'], ['Rabe', 'Gabe']]);
+  assert.deepEqual(l.words, ['Haus', 'Maus', 'Kuh', 'Schuh', 'Tanne', 'Kanne', 'Wanne', 'Rabe', 'Gabe']);
+  assert.equal(pairsOf(l).length, 5);
+  assert.equal(secondsOf(l), 90);
+});
+
+test('eigene Liste: Fehler mit Zeilenangabe', () => {
+  const fails = (text, part) => assert.throws(() => parseOwnList(text, 'a.txt'), (e) => e.message.includes(part), part);
+  fails('Haus Maus\nKuh\n', 'Zeile 2');
+  fails('und\nHaus Maus', 'Zeile 2');
+  fails('ein zwei drei', 'mehr als zwei');
+  fails('Maus Maus', 'dasselbe');
+  fails('# Sekunden: 5\nund', 'Zeile 1');
+  fails('# Sekunden: viel\nund', 'Sekunden');
+  fails('\n# nur Kommentar\n', 'Keine Wörter');
+  fails('x'.repeat(41), 'zu lang');
+  fails(Array.from({ length: 501 }, (_, i) => `w${i}`).join('\n'), 'Höchstens');
+});
+
+test('eigene Liste: Kennung und Zeichensatz', () => {
+  assert.equal(ownId('Übungen für Bob!'), 'eigene-uebungen-fuer-bob');
+  assert.equal(ownId('???'), 'eigene-liste');
+  assert.equal(parseOwnList('und', '').title, 'Eigene Liste');
+  assert.equal(decodeText(new TextEncoder().encode('Bär')), 'Bär');
+  assert.equal(decodeText(new Uint8Array([0x42, 0xe4, 0x72])), 'Bär'); // Windows-1252
 });
 
 // ------------------------------------------------------------------ Verlauf

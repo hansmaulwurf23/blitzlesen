@@ -90,6 +90,38 @@ durch die Commit-Kennung ersetzt; der About-Dialog zeigt sie, und der Service Wo
 einen frischen Cache an. In den Repo-Einstellungen muss unter *Pages* als Quelle *GitHub Actions*
 eingestellt sein.
 
+## Eigene Wortlisten
+
+*Menü → Eigene Wortliste laden* (oder *Eigene laden* in der Listenauswahl) liest eine Textdatei, in
+Web und App mit denselben Regeln (`parseOwnList` in `web/lesen.js`, `words/OwnLists` in der App,
+getestet mit denselben Fällen):
+
+```text
+# Titel: Bobs Paare
+# Sekunden: 90
+Haus Maus
+Kuh, Schuh
+Tanne – Kanne
+```
+
+- **Ein Wort pro Zeile** ergibt eine normale Liste, **zwei Wörter pro Zeile** eine Paar-Liste wie
+  die Minimalpaare. Gemischt geht nicht, weil Einzelwörter in einer Paar-Liste nie drankämen; die
+  Fehlermeldung nennt die Zeile.
+- Trenner zwischen den Wörtern: Leerzeichen, Tab, Komma, Semikolon, Gedankenstrich (– —) oder ein
+  allein stehender Bindestrich. Ein Bindestrich im Wort („E-Mail“) bleibt.
+- Leere Zeilen und Zeilen mit `#` zählen nicht. `# Titel:` und `# Sekunden:` (10–600) sind optional;
+  sonst gelten der Dateiname (ohne Endung, `_` als Leerzeichen) und 60 Sekunden.
+- Doppelte Wörter und Paare fallen weg, höchstens 500 Wörter, 40 Zeichen je Wort, Datei höchstens
+  256 KB. Zeichensatz UTF-8, sonst Windows-1252.
+- Die Kennung kommt aus dem Titel (`eigene-<titel>`, z. B. `eigene-bobs-paare`). **Dieselbe Liste
+  noch einmal laden ersetzt sie**, Bestenliste und Verlauf bleiben. Ein neuer Titel ist eine neue
+  Liste.
+- Gespeichert wird nur auf dem Gerät: im Web unter `lesen.eigene` im `localStorage`, in der App in
+  `files/eigene.json`. Der Fortschritts-Export enthält die Listen **nicht**; auf einem neuen Gerät
+  die Datei also einfach noch einmal laden.
+- *Menü → Eigene Wortliste entfernen* löscht nur die Liste, nicht ihre Runden. Wie überall zählen
+  Wörter über alle Listen: Steht „Haus“ auch in einer eigenen Liste, ist es dasselbe Wort.
+
 ## Fortschritt exportieren und importieren
 
 Für Sicherung und Gerätewechsel: *Menü → Fortschritt exportieren* speichert eine JSON-Datei (im
@@ -172,15 +204,15 @@ nimmt die App die eingebaute.
 ## Android-App
 
 Die ursprüngliche App, weiterhin gepflegt und mit Selbst-Update. Seit Version 1.5 mit denselben
-Wortlisten wie die Web-App (siehe oben), seit 1.6 mit Minimalpaaren und Rundendauer je Liste. Der
-About-Dialog verlinkt die Web-App. Die Adresse der
+Wortlisten wie die Web-App (siehe oben), seit 1.6 mit Minimalpaaren und Rundendauer je Liste, seit
+1.7 mit eigenen Wortlisten. Der About-Dialog verlinkt die Web-App. Die Adresse der
 Web-App steht in `app/build.gradle` (`WEB_URL`).
 
 - Java, Android Views (kein Compose), Material 3, minSdk 26 / targetSdk 34. Keine
   Google-Play-Dienste.
 - `game/Round`, `words/` (außer `WordLists`), `stats/History` und `Format` haben keine
-  Android-Abhängigkeiten und sind in `RoundTest`, `PickerTest`, `WordListTest`, `HistoryTest` und
-  `FormatTest` getestet.
+  Android-Abhängigkeiten und sind in `RoundTest`, `PickerTest`, `WordListTest`, `OwnListsTest`,
+  `HistoryTest` und `FormatTest` getestet.
 - Hochformat fest.
 
 ### Bauen und installieren

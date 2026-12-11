@@ -15,6 +15,29 @@
     <string name="word_list_change">Wortliste wechseln</string>
     <string name="word_list_count">%1$d Wörter</string>
     <string name="word_list_pairs">%1$d Paare</string>
+    <string name="own_list_load">Eigene Wortliste laden</string>
+    <string name="own_list_load_short">Eigene laden</string>
+    <string name="own_list_remove">Eigene Wortliste entfernen</string>
+    <string name="own_list_title">Eigene Wortliste</string>
+    <string name="own_list_help">Eine Textdatei mit einem Wort pro Zeile. Mit zwei Wörtern pro Zeile (z. B. „Haus Maus“) wird daraus eine Liste mit Paaren wie bei den Minimalpaaren.\n\nOptional ganz oben:\n# Titel: Meine Wörter\n# Sekunden: 90\nSonst gelten der Dateiname und eine Minute. Dieselbe Liste noch einmal laden ersetzt sie.</string>
+    <string name="own_list_pick">Datei wählen</string>
+    <string name="own_list_cancel">Abbrechen</string>
+    <string name="own_list_failed_title">Liste nicht geladen</string>
+    <string name="own_list_too_big">Datei zu groß für eine Wortliste</string>
+    <string name="own_list_loaded">„%1$s“ geladen: %2$s</string>
+    <string name="own_list_replaced">„%1$s“ ersetzt: %2$s</string>
+    <string name="own_list_remove_text">Die Runden bleiben gespeichert. Wird die Liste später wieder geladen, sind auch Bestenliste und Stapel wieder da.</string>
+    <string name="own_list_remove_confirm">„%1$s“ entfernen?</string>
+    <string name="own_list_remove_button">Entfernen</string>
+    <string name="own_list_removed">„%1$s“ entfernt</string>
+    <plurals name="own_list_words">
+        <item quantity="one">%1$d Wort</item>
+        <item quantity="other">%1$d Wörter</item>
+    </plurals>
+    <plurals name="own_list_pairs">
+        <item quantity="one">%1$d Paar</item>
+        <item quantity="other">%1$d Paare</item>
+    </plurals>
     <string name="record_none">Noch kein Rekord – leg los!</string>
     <plurals name="record">
         <item quantity="one">Rekord: %1$d Wort</item>

@@ -454,6 +454,7 @@ dialog .actions button {
 }
 dialog .actions button.primary { background: var(--accent); color: #fff; }
 dialog a { color: var(--accent); }
+dialog code { font-family: ui-monospace, monospace; font-size: 15px; color: var(--text); white-space: nowrap; }
 
 .about { text-align: center; }
 .about img { width: 112px; height: 112px; }

@@ -17,6 +17,15 @@
         android:visible="false"
         app:showAsAction="never" />
     <item
+        android:id="@+id/own_list_load"
+        android:title="@string/own_list_load"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/own_list_remove"
+        android:title="@string/own_list_remove"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/dark_theme"
         android:checkable="true"
         android:title="@string/dark_theme"

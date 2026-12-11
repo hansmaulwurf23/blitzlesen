@@ -38,6 +38,107 @@ export function pairsOf(list) {
     && words.has(p[0]) && words.has(p[1]));
 }
 
+// ------------------------------------------------------------------ Eigene Wortlisten
+
+/** Kennungen eigener Listen beginnen so; offizielle Listen tun das nie. */
+export const OWN_PREFIX = 'eigene-';
+export const OWN_MAX_ENTRIES = 500;
+export const OWN_MAX_WORD = 40;
+export const OWN_MIN_SECONDS = 10;
+export const OWN_MAX_SECONDS = 600;
+
+export const isOwn = (list) => list.id.startsWith(OWN_PREFIX);
+
+/**
+ * Text einer hochgeladenen Datei: UTF-8, und wenn das nicht passt, Windows-1252 (ältere
+ * Windows-Editoren), damit Umlaute nicht zu Fragezeichen werden.
+ */
+export function decodeText(bytes) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+/** Kennung zum Titel: "Meine Wörter" → "eigene-meine-woerter". */
+export function ownId(title) {
+  const slug = title.toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  return OWN_PREFIX + (slug || 'liste');
+}
+
+/**
+ * Eine eigene Liste aus einer Textdatei: ein Wort pro Zeile, oder zwei Wörter pro Zeile für
+ * Paare (getrennt durch Leerzeichen, Tab, Komma, Semikolon oder Gedankenstrich), nicht gemischt.
+ * Leere Zeilen und Zeilen mit # zählen nicht; "# Titel: …" und "# Sekunden: 90" setzen Titel und
+ * Rundendauer, sonst gelten der Dateiname und eine Minute. Wirft einen Error mit deutscher
+ * Meldung. Dieselben Regeln wie words/OwnLists in der Android-App.
+ */
+export function parseOwnList(text, fileName = '') {
+  let title = '';
+  let seconds = DEFAULT_SECONDS;
+  const words = [];
+  const pairs = [];
+  const pairKeys = new Set();
+  let kind = 0; // 1 Wörter, 2 Paare
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const at = `Zeile ${i + 1}`;
+    if (line === '') continue;
+    if (line.startsWith('#')) {
+      const header = /^#\s*([A-Za-zÄÖÜäöü]+)\s*:\s*(.*)$/.exec(line);
+      const key = header?.[1].toLowerCase();
+      if (key === 'titel' || key === 'name') {
+        title = header[2].trim();
+      } else if (key === 'sekunden' || key === 'zeit') {
+        const n = /^\d+$/.test(header[2].trim()) ? Number(header[2].trim()) : NaN;
+        if (!(n >= OWN_MIN_SECONDS && n <= OWN_MAX_SECONDS)) {
+          throw new Error(`${at}: Sekunden zwischen ${OWN_MIN_SECONDS} und ${OWN_MAX_SECONDS} angeben`);
+        }
+        seconds = n;
+      }
+      continue;
+    }
+    const tokens = line.replace(/[,;\u2013\u2014]/g, ' ').split(/\s+/).filter((t) => t !== '' && !/^-+$/.test(t));
+    if (tokens.length === 0) continue;
+    if (tokens.length > 2) throw new Error(`${at}: mehr als zwei Wörter („${line}“)`);
+    for (const t of tokens) {
+      if (t.length > OWN_MAX_WORD) throw new Error(`${at}: Wort zu lang („${t.slice(0, 20)}…“)`);
+    }
+    if (kind === 0) {
+      kind = tokens.length;
+    } else if (kind !== tokens.length) {
+      throw new Error(`${at}: ${kind === 1 ? 'zwei Wörter' : 'nur ein Wort'}, die Zeilen davor hatten `
+        + `${kind === 1 ? 'eins' : 'zwei'}. Eine Liste hat entweder ein Wort oder zwei Wörter pro Zeile.`);
+    }
+    if (tokens.length === 2) {
+      if (tokens[0] === tokens[1]) throw new Error(`${at}: zweimal dasselbe Wort („${tokens[0]}“)`);
+      const key = [...tokens].sort().join('\n');
+      if (!pairKeys.has(key)) {
+        pairKeys.add(key);
+        pairs.push(tokens);
+      }
+    }
+    for (const t of tokens) {
+      if (!words.includes(t)) words.push(t);
+    }
+    if (words.length > OWN_MAX_ENTRIES || pairs.length > OWN_MAX_ENTRIES) {
+      throw new Error(`Höchstens ${OWN_MAX_ENTRIES} Wörter pro Liste`);
+    }
+  }
+  if (words.length === 0) throw new Error('Keine Wörter in der Datei');
+  if (!title) {
+    title = fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').replace(/_/g, ' ').trim() || 'Eigene Liste';
+  }
+  title = title.slice(0, 40).trim();
+  const list = { id: ownId(title), title, description: 'Eigene Liste', seconds, words };
+  if (kind === 2) list.pairs = pairs;
+  return list;
+}
+
 // ------------------------------------------------------------------ Karten ziehen
 
 /**
